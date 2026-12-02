@@ -52,6 +52,23 @@ services:
       timeout: 3s
       retries: 10
 
+  # Interface web pour consulter la base PostgreSQL : http://db.localhost
+  adminer:
+    image: adminer:4.8.1
+    container_name: paas-adminer
+    restart: unless-stopped
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+    depends_on:
+      - postgres
+    networks:
+      - paas-net
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.adminer.rule=Host(`db.localhost`)
+      - traefik.http.routers.adminer.entrypoints=web
+      - traefik.http.services.adminer.loadbalancer.server.port=8080
+
   whoami:
     image: traefik/whoami:v1.10
     container_name: paas-whoami
