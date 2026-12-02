@@ -1,0 +1,10 @@
+# Template genere par le PaaS pour les applications Node.js
+# Convention : l'application ecoute sur le port $PORT (8000) et a un script "start"
+FROM node:20-alpine
+WORKDIR /app
+ENV NODE_ENV=production PORT=8000
+COPY package*.json ./
+RUN npm install --omit=dev
+COPY . .
+EXPOSE 8000
+CMD ["npm", "start"]

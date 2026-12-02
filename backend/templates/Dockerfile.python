@@ -1,0 +1,10 @@
+# Template genere par le PaaS pour les applications Python
+# Convention : l'application ecoute sur le port $PORT (8000)
+FROM python:3.12-slim
+WORKDIR /app
+ENV PYTHONUNBUFFERED=1 PORT=8000
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+EXPOSE 8000
+CMD ["python", "app.py"]

@@ -1,0 +1,12 @@
+{
+  "name": "node-demo",
+  "version": "1.0.0",
+  "description": "Application Node.js de test pour le PaaS",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "4.21.2"
+  }
+}

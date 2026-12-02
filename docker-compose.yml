@@ -1,0 +1,71 @@
+# Infrastructure de base de la plateforme PaaS
+# - traefik  : reverse proxy, donne un sous-domaine a chaque application
+# - postgres : base de donnees de la plateforme (users, apps, deployments)
+# - whoami   : petit conteneur de test pour verifier le routage
+
+name: paas
+
+services:
+  traefik:
+    # v3.6+ obligatoire avec Docker Engine 29 (API Docker minimale 1.44)
+    image: traefik:v3.6
+    container_name: paas-traefik
+    restart: unless-stopped
+    command:
+      - --api.dashboard=true
+      - --providers.docker=true
+      # Seuls les conteneurs avec le label traefik.enable=true sont exposes
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=paas-net
+      - --entrypoints.web.address=:80
+      - --log.level=INFO
+    ports:
+      - "80:80"
+    volumes:
+      # Traefik lit les conteneurs Docker pour creer les routes automatiquement
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - paas-net
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.dashboard.rule=Host(`traefik.localhost`)
+      - traefik.http.routers.dashboard.service=api@internal
+      - traefik.http.routers.dashboard.entrypoints=web
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: paas-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-paas}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-paas_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-paas}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - paas-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-paas}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  whoami:
+    image: traefik/whoami:v1.10
+    container_name: paas-whoami
+    networks:
+      - paas-net
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.whoami.rule=Host(`whoami.localhost`)
+      - traefik.http.routers.whoami.entrypoints=web
+
+networks:
+  # Reseau partage : les applications des utilisateurs y seront aussi connectees
+  paas-net:
+    name: paas-net
+
+volumes:
+  pgdata:
