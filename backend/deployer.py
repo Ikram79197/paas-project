@@ -95,12 +95,20 @@ def fetch_source(name: str, source: str, logs: list[str]) -> Path:
         shutil.copytree(local, dest, ignore=shutil.ignore_patterns(".git", "node_modules", "__pycache__"))
     else:
         logs.append(f"git clone {source}")
-        result = subprocess.run(
-            ["git", "clone", "--depth", "1", source, str(dest)],
-            capture_output=True, text=True,
-        )
+        # Pas de demande de login : un depot prive ou inexistant doit echouer tout de suite
+        git_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+        try:
+            result = subprocess.run(
+                ["git", "-c", "credential.helper=", "clone", "--depth", "1", source, str(dest)],
+                capture_output=True, text=True, env=git_env, timeout=120,
+            )
+        except subprocess.TimeoutExpired:
+            raise DeployError("Le git clone a depasse 2 minutes.")
         if result.returncode != 0:
-            raise DeployError(f"Echec du git clone : {result.stderr.strip()}")
+            err = result.stderr.strip()
+            if "could not read Username" in err or "not found" in err:
+                raise DeployError("Depot introuvable ou prive : verifier l'URL et que le depot est public.")
+            raise DeployError(f"Echec du git clone : {err}")
     return dest
 
 
