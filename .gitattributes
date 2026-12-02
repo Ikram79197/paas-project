@@ -1,0 +1,4 @@
+# Fins de ligne Linux (LF) pour tout : les fichiers tournent dans des conteneurs et sur la VM Azure
+* text=auto eol=lf
+*.png binary
+*.jpg binary
