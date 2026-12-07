@@ -7,23 +7,33 @@ Plateforme PaaS privée qui déploie automatiquement des applications web
 
 ```
 paas-project/
-├── docker-compose.yml   # Traefik + PostgreSQL (+ whoami de test)
+├── docker-compose.yml   # Toute la plateforme : Traefik, PostgreSQL, API, portail
 ├── backend/             # API FastAPI + moteur de déploiement (deployer.py)
-├── frontend/            # Portail React
+├── frontend/            # Portail React (servi par Nginx)
 ├── monitoring/          # Prometheus, Grafana, cAdvisor
 ├── sample-apps/         # Applications de test (Flask, Node, statique)
 └── docs/                # Rapport, schémas
 ```
 
-## Lancer l'infrastructure
+## Lancer la plateforme
 
 ```powershell
 Copy-Item .env.example .env
-docker compose up -d
+docker compose up -d --build
 ```
 
-- Test de routage : http://whoami.localhost
+- Portail : http://paas.localhost
+- Swagger de l'API : http://paas.localhost/api/docs
+- Base de données (Adminer) : http://db.localhost
 - Dashboard Traefik : http://traefik.localhost
+- Test de routage : http://whoami.localhost
+
+## Mode développement (rechargement à chaud)
+
+```powershell
+cd backend; .venv\Scripts\uvicorn main:app --reload --port 8000
+cd frontend; npm run dev   # http://localhost:5180
+```
 
 ## Stack
 

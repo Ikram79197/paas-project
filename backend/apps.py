@@ -72,9 +72,16 @@ def list_apps(user: User = Depends(get_current_user), db: Session = Depends(get_
     return [_to_out(a) for a in apps]
 
 
+# Sous-domaines et routeurs Traefik deja utilises par la plateforme elle-meme
+RESERVED_NAMES = {"paas", "api", "web", "portal", "db", "adminer", "traefik", "dashboard",
+                  "whoami", "grafana", "prometheus", "cadvisor", "postgres"}
+
+
 @router.post("", response_model=AppOut, status_code=201)
 def create_app(data: AppCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     _check_instances(data.instances)
+    if data.name in RESERVED_NAMES:
+        raise HTTPException(status_code=409, detail="Ce nom est reserve par la plateforme")
     if db.scalar(select(App).where(App.name == data.name)):
         raise HTTPException(status_code=409, detail="Ce nom est deja pris")
     app = App(name=data.name, owner_id=user.id, repo_url=data.repo_url,

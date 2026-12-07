@@ -1,6 +1,8 @@
 # Infrastructure de base de la plateforme PaaS
 # - traefik  : reverse proxy, donne un sous-domaine a chaque application
 # - postgres : base de donnees de la plateforme (users, apps, deployments)
+# - api      : API FastAPI (deploie les apps via Docker)
+# - web      : portail React servi par Nginx (http://paas.localhost)
 # - whoami   : petit conteneur de test pour verifier le routage
 
 name: paas
@@ -68,6 +70,43 @@ services:
       - traefik.http.routers.adminer.rule=Host(`db.localhost`)
       - traefik.http.routers.adminer.entrypoints=web
       - traefik.http.services.adminer.loadbalancer.server.port=8080
+
+  # API FastAPI : gere les comptes, les apps et pilote Docker pour deployer
+  api:
+    build: ./backend
+    image: paas/api:latest
+    container_name: paas-api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Dans le reseau Docker, la base s'appelle "postgres" (pas localhost)
+      POSTGRES_HOST: postgres
+      CORS_ORIGINS: http://paas.localhost
+    volumes:
+      # Acces au moteur Docker de la machine pour lancer les apps des utilisateurs.
+      # Attention : donne un controle total sur Docker, a proteger en production.
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - paas-net
+
+  # Portail React servi par Nginx : http://paas.localhost (Nginx transmet /api a l'API)
+  web:
+    build: ./frontend
+    image: paas/web:latest
+    container_name: paas-web
+    restart: unless-stopped
+    depends_on:
+      - api
+    networks:
+      - paas-net
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.portal.rule=Host(`paas.localhost`)
+      - traefik.http.routers.portal.entrypoints=web
+      - traefik.http.services.portal.loadbalancer.server.port=80
 
   whoami:
     image: traefik/whoami:v1.10
