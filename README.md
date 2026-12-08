@@ -24,6 +24,8 @@ docker compose up -d --build
 
 - Portail : http://paas.localhost
 - Swagger de l'API : http://paas.localhost/api/docs
+- Supervision (Grafana) : http://grafana.localhost
+- Prometheus : http://prometheus.localhost
 - Base de données (Adminer) : http://db.localhost
 - Dashboard Traefik : http://traefik.localhost
 - Test de routage : http://whoami.localhost

@@ -3,6 +3,7 @@
 # - postgres : base de donnees de la plateforme (users, apps, deployments)
 # - api      : API FastAPI (deploie les apps via Docker)
 # - web      : portail React servi par Nginx (http://paas.localhost)
+# - cadvisor, prometheus, grafana : supervision (http://grafana.localhost)
 # - whoami   : petit conteneur de test pour verifier le routage
 
 name: paas
@@ -21,6 +22,11 @@ services:
       - --providers.docker.network=paas-net
       - --entrypoints.web.address=:80
       - --log.level=INFO
+      # Metriques des requetes HTTP (par app) lues par Prometheus sur :8082
+      - --metrics.prometheus=true
+      - --metrics.prometheus.addServicesLabels=true
+      - --entrypoints.metrics.address=:8082
+      - --metrics.prometheus.entryPoint=metrics
     ports:
       - "80:80"
     volumes:
@@ -108,6 +114,76 @@ services:
       - traefik.http.routers.portal.entrypoints=web
       - traefik.http.services.portal.loadbalancer.server.port=80
 
+  # ---------- Supervision : cAdvisor (mesure) -> Prometheus (stocke) -> Grafana (affiche) ----------
+
+  # Mesure CPU, RAM et reseau de chaque conteneur
+  cadvisor:
+    image: ghcr.io/google/cadvisor:0.55.1
+    container_name: paas-cadvisor
+    restart: unless-stopped
+    privileged: true
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=10s
+      # On ne garde que les labels utiles (dont paas.app) pour alleger les metriques
+      - --store_container_labels=false
+      - --whitelisted_container_labels=paas.app,paas.instance,paas.language,com.docker.compose.service
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    devices:
+      - /dev/kmsg
+    networks:
+      - paas-net
+
+  # Interroge cAdvisor et Traefik toutes les 15 s et garde l'historique (7 jours)
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    container_name: paas-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    networks:
+      - paas-net
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.prometheus.rule=Host(`prometheus.localhost`)
+      - traefik.http.routers.prometheus.entrypoints=web
+      - traefik.http.services.prometheus.loadbalancer.server.port=9090
+
+  # Tableaux de bord : http://grafana.localhost (lecture sans compte, admin pour modifier)
+  grafana:
+    image: grafana/grafana:12.2.0
+    container_name: paas-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/paas.json
+    volumes:
+      # Source de donnees et dashboard crees automatiquement au demarrage
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    depends_on:
+      - prometheus
+    networks:
+      - paas-net
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.grafana.rule=Host(`grafana.localhost`)
+      - traefik.http.routers.grafana.entrypoints=web
+      - traefik.http.services.grafana.loadbalancer.server.port=3000
+
   whoami:
     image: traefik/whoami:v1.10
     container_name: paas-whoami
@@ -125,3 +201,5 @@ networks:
 
 volumes:
   pgdata:
+  promdata:
+  grafanadata:

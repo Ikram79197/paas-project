@@ -1,0 +1,10 @@
+# Charge les dashboards JSON du dossier /var/lib/grafana/dashboards
+apiVersion: 1
+
+providers:
+  - name: paas
+    folder: Mini-PaaS
+    type: file
+    disableDeletion: true
+    options:
+      path: /var/lib/grafana/dashboards

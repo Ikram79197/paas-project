@@ -1,0 +1,19 @@
+# Prometheus vient chercher (scrape) les metriques toutes les 15 secondes
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  # CPU, RAM, reseau de chaque conteneur (dont les apps deployees)
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
+
+  # Nombre de requetes HTTP et temps de reponse par app (vu par Traefik)
+  - job_name: traefik
+    static_configs:
+      - targets: ["traefik:8082"]
+
+  # Prometheus se surveille lui-meme
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
