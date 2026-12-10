@@ -1,0 +1,57 @@
+# Surcharge pour la production (machine virtuelle Azure), a combiner avec docker-compose.yml :
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Dans .env : PAAS_DOMAIN=<ip>.sslip.io et PAAS_ENTRYPOINT=websecure
+# - HTTPS automatique avec Let's Encrypt (un certificat par sous-domaine)
+# - HTTP redirige vers HTTPS
+# - les outils d'administration sans authentification ne sont pas exposes sur Internet
+
+services:
+  traefik:
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=paas-net
+      - --log.level=INFO
+      # HTTP (80) : sert au defi Let's Encrypt, puis redirige vers HTTPS
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      # HTTPS (443) : chaque route recoit un certificat Let's Encrypt
+      - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.http.tls.certresolver=le
+      - --certificatesresolvers.le.acme.httpchallenge=true
+      - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web
+      - --certificatesresolvers.le.acme.storage=/letsencrypt/acme.json
+      # Metriques pour Prometheus (reseau interne seulement)
+      - --metrics.prometheus=true
+      - --metrics.prometheus.addServicesLabels=true
+      - --entrypoints.metrics.address=:8082
+      - --metrics.prometheus.entryPoint=metrics
+    ports:
+      - "443:443"
+    volumes:
+      - letsencrypt:/letsencrypt
+    labels:
+      # Dashboard Traefik non expose (pas d'authentification)
+      - traefik.enable=false
+
+  postgres:
+    # La base n'est joignable que depuis le reseau Docker
+    ports: !reset []
+
+  prometheus:
+    labels:
+      - traefik.enable=false
+
+  whoami:
+    labels:
+      - traefik.enable=false
+
+  grafana:
+    environment:
+      # En production : connexion obligatoire (compte admin, mot de passe dans .env)
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+
+volumes:
+  letsencrypt:

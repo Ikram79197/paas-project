@@ -6,7 +6,7 @@ Cycle d'un deploiement :
     2. detecter le langage (Dockerfile / requirements.txt / package.json / index.html)
     3. construire l'image  (docker build avec le template du langage)
     4. lancer le(s) conteneur(s) sur le reseau paas-net avec des labels Traefik
-       -> l'application devient accessible sur http://<nom>.<PAAS_DOMAIN>
+       -> l'application devient accessible sur http(s)://<nom>.<PAAS_DOMAIN>
 
 Utilisable en ligne de commande (voir la fin du fichier) et, en J4, par l'API FastAPI.
 """
@@ -31,6 +31,9 @@ WORKSPACE_DIR = BASE_DIR / "workspace"
 
 NETWORK = os.environ.get("PAAS_NETWORK", "paas-net")
 DOMAIN = os.environ.get("PAAS_DOMAIN", "localhost")
+# Point d'entree Traefik : "web" (HTTP, en local) ou "websecure" (HTTPS, en production)
+ENTRYPOINT = os.environ.get("PAAS_ENTRYPOINT", "web")
+SCHEME = "https" if ENTRYPOINT == "websecure" else "http"
 DEFAULT_MEMORY = os.environ.get("PAAS_DEFAULT_MEMORY", "256m")
 DEFAULT_CPUS = float(os.environ.get("PAAS_DEFAULT_CPUS", "0.5"))
 
@@ -71,7 +74,7 @@ def _image_tag(name: str) -> str:
 
 
 def _url(name: str) -> str:
-    return f"http://{name}.{DOMAIN}"
+    return f"{SCHEME}://{name}.{DOMAIN}"
 
 
 def _containers(name: str, all_: bool = True):
@@ -82,8 +85,8 @@ def _containers(name: str, all_: bool = True):
 
 # ---------------------------------------------------------------- etapes
 
-def fetch_source(name: str, source: str, logs: list[str]) -> Path:
-    """Etape 1 : recupere le code dans workspace/<name>."""
+def fetch_source(name: str, source: str, logs: list[str], branch: str | None = None) -> Path:
+    """Etape 1 : recupere le code dans workspace/<name> (branche par defaut du depot si branch est vide)."""
     dest = WORKSPACE_DIR / name
     if dest.exists():
         shutil.rmtree(dest, onerror=lambda f, p, e: (os.chmod(p, 0o700), f(p)))
@@ -94,18 +97,23 @@ def fetch_source(name: str, source: str, logs: list[str]) -> Path:
         logs.append(f"Copie du dossier local {local}")
         shutil.copytree(local, dest, ignore=shutil.ignore_patterns(".git", "node_modules", "__pycache__"))
     else:
-        logs.append(f"git clone {source}")
+        cmd = ["git", "-c", "credential.helper=", "clone", "--depth", "1"]
+        if branch:
+            cmd += ["--branch", branch]
+        logs.append(f"git clone {source}" + (f" (branche {branch})" if branch else ""))
         # Pas de demande de login : un depot prive ou inexistant doit echouer tout de suite
         git_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
         try:
             result = subprocess.run(
-                ["git", "-c", "credential.helper=", "clone", "--depth", "1", source, str(dest)],
+                cmd + ["--", source, str(dest)],
                 capture_output=True, text=True, env=git_env, timeout=120,
             )
         except subprocess.TimeoutExpired:
             raise DeployError("Le git clone a depasse 2 minutes.")
         if result.returncode != 0:
             err = result.stderr.strip()
+            if "Remote branch" in err:
+                raise DeployError(f"La branche '{branch}' n'existe pas dans ce depot.")
             if "could not read Username" in err or "not found" in err:
                 raise DeployError("Depot introuvable ou prive : verifier l'URL et que le depot est public.")
             raise DeployError(f"Echec du git clone : {err}")
@@ -170,7 +178,7 @@ def _run_instance(name: str, image: str, port: int, language: str, index: int,
         "paas.port": str(port),
         "traefik.enable": "true",
         f"traefik.http.routers.{name}.rule": f"Host(`{name}.{DOMAIN}`)",
-        f"traefik.http.routers.{name}.entrypoints": "web",
+        f"traefik.http.routers.{name}.entrypoints": ENTRYPOINT,
         # Meme nom de service sur toutes les instances -> Traefik fait le load balancing
         f"traefik.http.services.{name}.loadbalancer.server.port": str(port),
     }
@@ -190,11 +198,12 @@ def _run_instance(name: str, image: str, port: int, language: str, index: int,
 # ---------------------------------------------------------------- API publique
 
 def deploy(name: str, source: str, env: dict[str, str] | None = None, instances: int = 1,
-           memory: str = DEFAULT_MEMORY, cpus: float = DEFAULT_CPUS) -> DeployResult:
+           memory: str = DEFAULT_MEMORY, cpus: float = DEFAULT_CPUS,
+           branch: str | None = None) -> DeployResult:
     """Deploie (ou redeploie) une application de bout en bout."""
     _check_name(name)
     logs: list[str] = []
-    path = fetch_source(name, source, logs)
+    path = fetch_source(name, source, logs, branch)
     language = detect_language(path)
     logs.append(f"Langage detecte : {language}")
     image = build_image(name, path, language, logs)

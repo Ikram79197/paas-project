@@ -34,6 +34,7 @@ def _to_out(app: App) -> AppOut:
     out = AppOut.model_validate(app)
     out.status = status
     out.url = deployer._url(app.name)
+    out.webhook_path = f"/api/webhooks/github/{app.name}"
     return out
 
 
@@ -51,7 +52,7 @@ def _run_deploy(app_id: int, deployment_id: int) -> None:
         if app is None or dep is None:  # application supprimee entre-temps
             return
         try:
-            result = deployer.deploy(app.name, app.repo_url, app.env, app.instances)
+            result = deployer.deploy(app.name, app.repo_url, app.env, app.instances, branch=app.branch)
             dep.status, app.status, app.language = "success", "running", result.language
             dep.logs = "\n".join(result.logs)
         except deployer.DeployError as exc:
@@ -62,6 +63,20 @@ def _run_deploy(app_id: int, deployment_id: int) -> None:
         db.commit()
     finally:
         db.close()
+
+
+def start_deployment(app: App, db: Session, tasks: BackgroundTasks,
+                     trigger: str = "manual", commit: str | None = None) -> Deployment:
+    """Cree la ligne d'historique et lance le deploiement en arriere-plan (bouton ou webhook)."""
+    if app.status == "building":
+        raise HTTPException(status_code=409, detail="Un deploiement est deja en cours")
+    dep = Deployment(app_id=app.id, trigger=trigger, commit=commit)
+    app.status = "building"
+    db.add(dep)
+    db.commit()
+    db.refresh(dep)
+    tasks.add_task(_run_deploy, app.id, dep.id)
+    return dep
 
 
 # ---------------------------------------------------------------- CRUD
@@ -84,8 +99,8 @@ def create_app(data: AppCreate, user: User = Depends(get_current_user), db: Sess
         raise HTTPException(status_code=409, detail="Ce nom est reserve par la plateforme")
     if db.scalar(select(App).where(App.name == data.name)):
         raise HTTPException(status_code=409, detail="Ce nom est deja pris")
-    app = App(name=data.name, owner_id=user.id, repo_url=data.repo_url,
-              env=data.env, instances=data.instances)
+    app = App(name=data.name, owner_id=user.id, repo_url=data.repo_url, branch=data.branch,
+              auto_deploy=data.auto_deploy, env=data.env, instances=data.instances)
     db.add(app)
     db.commit()
     db.refresh(app)
@@ -100,10 +115,14 @@ def get_app(name: str, user: User = Depends(get_current_user), db: Session = Dep
 @router.patch("/{name}", response_model=AppOut)
 def update_app(name: str, data: AppUpdate, user: User = Depends(get_current_user),
                db: Session = Depends(get_db)):
-    """Modifie le depot ou les variables (pris en compte au prochain deploiement)."""
+    """Modifie le depot, la branche, l'auto-deploiement ou les variables (pris en compte au prochain deploiement)."""
     app = _get_owned_app(name, user, db)
     if data.repo_url is not None:
         app.repo_url = data.repo_url
+    if data.branch is not None:
+        app.branch = data.branch
+    if data.auto_deploy is not None:
+        app.auto_deploy = data.auto_deploy
     if data.env is not None:
         app.env = data.env
     db.commit()
@@ -126,16 +145,7 @@ def delete_app(name: str, user: User = Depends(get_current_user), db: Session = 
 def deploy_app(name: str, tasks: BackgroundTasks, user: User = Depends(get_current_user),
                db: Session = Depends(get_db)):
     """Lance le deploiement en arriere-plan ; suivre via GET /apps/{name}."""
-    app = _get_owned_app(name, user, db)
-    if app.status == "building":
-        raise HTTPException(status_code=409, detail="Un deploiement est deja en cours")
-    dep = Deployment(app_id=app.id)
-    app.status = "building"
-    db.add(dep)
-    db.commit()
-    db.refresh(dep)
-    tasks.add_task(_run_deploy, app.id, dep.id)
-    return dep
+    return start_deployment(_get_owned_app(name, user, db), db, tasks)
 
 
 @router.get("/{name}/deployments", response_model=list[DeploymentOut])

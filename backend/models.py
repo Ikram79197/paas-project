@@ -1,8 +1,9 @@
 """Tables de la base de donnees : users, apps, deployments."""
 
+import secrets
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
@@ -10,6 +11,11 @@ from database import Base
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _new_secret() -> str:
+    """Secret partage avec GitHub pour signer les webhooks."""
+    return secrets.token_hex(20)
 
 
 class User(Base):
@@ -31,6 +37,11 @@ class App(Base):
     name: Mapped[str] = mapped_column(String(32), unique=True, index=True)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     repo_url: Mapped[str] = mapped_column(String(500))
+    # Branche Git a deployer
+    branch: Mapped[str] = mapped_column(String(100), default="main", server_default="main")
+    # Webhook GitHub : redeploiement automatique a chaque push sur la branche
+    auto_deploy: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    webhook_secret: Mapped[str] = mapped_column(String(64), default=_new_secret)
     env: Mapped[dict] = mapped_column(JSON, default=dict)
     instances: Mapped[int] = mapped_column(Integer, default=1)
     # created | building | running | stopped | failed
@@ -54,7 +65,11 @@ class Deployment(Base):
     app_id: Mapped[int] = mapped_column(ForeignKey("apps.id"))
     # building | success | failed
     status: Mapped[str] = mapped_column(String(20), default="building")
-    logs: Mapped[str] = mapped_column(Text, default="")
+    # manual (bouton Deployer) | webhook (push GitHub)
+    trigger: Mapped[str] = mapped_column(String(20), default="manual", server_default="manual")
+    # Commit pousse (webhook) : "a1b2c3d message du commit"
+    commit: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    logs:Mapped[str] = mapped_column(Text, default="")
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

@@ -19,6 +19,9 @@ export default function AppDetail() {
   const [logs, setLogs] = useState("");
   const [envText, setEnvText] = useState("");
   const [envSaved, setEnvSaved] = useState(false);
+  const [branch, setBranch] = useState("");
+  const [showSecret, setShowSecret] = useState(false);
+  const [copied, setCopied] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const prevStatus = useRef(null);
@@ -27,7 +30,10 @@ export default function AppDetail() {
     try {
       const a = await api.getApp(name);
       setApp(a);
-      if (prevStatus.current === null) setEnvText(envToText(a.env));
+      if (prevStatus.current === null) {
+        setEnvText(envToText(a.env));
+        setBranch(a.branch);
+      }
       // a la fin d'un deploiement, on recharge l'historique
       if (prevStatus.current !== a.status) setDeps(await api.deployments(name));
       prevStatus.current = a.status;
@@ -78,6 +84,16 @@ export default function AppDetail() {
       await api.updateApp(name, { env: parseEnv(envText) });
       setEnvSaved(true);
     });
+  const saveBranch = () => run("branch", () => api.updateApp(name, { branch: branch.trim() }));
+  const toggleAuto = () => run("auto", () => api.updateApp(name, { auto_deploy: !app.auto_deploy }));
+  const copy = (label, value) =>
+    // Le presse-papiers n'existe qu'en HTTPS (ou localhost) : sinon on affiche la valeur a copier
+    navigator.clipboard
+      ? navigator.clipboard.writeText(value).then(() => {
+          setCopied(label);
+          setTimeout(() => setCopied(""), 1500);
+        })
+      : window.prompt("Copier la valeur :", value);
   const remove = () => {
     if (!window.confirm(`Supprimer « ${name} » ? Les conteneurs et l'image seront supprimés.`)) return;
     run("delete", async () => {
@@ -121,6 +137,7 @@ export default function AppDetail() {
           <h2>Informations</h2>
           <dl className="kv">
             <dt>Dépôt</dt><dd><a href={app.repo_url.replace(/\.git$/, "")} target="_blank" rel="noreferrer">{app.repo_url}</a></dd>
+            <dt>Branche</dt><dd><code>{app.branch}</code></dd>
             <dt>Langage</dt><dd>{LANG[app.language] ?? "Détecté au déploiement"}</dd>
             <dt>Créée le</dt><dd>{fmtDate(app.created_at)}</dd>
             <dt>Instances</dt>
@@ -161,6 +178,45 @@ export default function AppDetail() {
       </div>
 
       <div className="card">
+        <h2>Déploiement automatique (GitHub)</h2>
+        <div className="form">
+          <label>Branche déployée
+            <div className="row">
+              <input value={branch} onChange={(e) => setBranch(e.target.value)} maxLength={100} style={{ flex: 1 }} />
+              <button className="btn" onClick={saveBranch} disabled={!!busy || !branch.trim() || branch.trim() === app.branch}>Enregistrer</button>
+            </div>
+            <span className="hint">Changement pris en compte au prochain déploiement.</span>
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={app.auto_deploy} onChange={toggleAuto} disabled={!!busy} />
+            Redéployer à chaque push sur <code>{app.branch}</code>
+          </label>
+        </div>
+        <p className="small muted" style={{ marginTop: 12 }}>
+          Dans GitHub : <strong>Settings → Webhooks → Add webhook</strong>, content type <code>application/json</code>,
+          événement « Just the push event ».
+        </p>
+        <dl className="kv">
+          <dt>Payload URL</dt>
+          <dd className="row">
+            <code>{window.location.origin + app.webhook_path}</code>
+            <button className="btn small" onClick={() => copy("url", window.location.origin + app.webhook_path)}>
+              {copied === "url" ? "Copié ✓" : "Copier"}
+            </button>
+          </dd>
+          <dt>Secret</dt>
+          <dd className="row">
+            <code>{showSecret ? app.webhook_secret : "•".repeat(16)}</code>
+            <button className="btn small" onClick={() => setShowSecret(!showSecret)}>{showSecret ? "Masquer" : "Afficher"}</button>
+            <button className="btn small" onClick={() => copy("secret", app.webhook_secret)}>
+              {copied === "secret" ? "Copié ✓" : "Copier"}
+            </button>
+          </dd>
+        </dl>
+        <p className="hint">GitHub doit pouvoir joindre la plateforme : fonctionne une fois déployée sur Azure (pas avec localhost).</p>
+      </div>
+
+      <div className="card">
         <h2>Historique des déploiements</h2>
         {deps.length === 0 && <p className="muted small">Aucun déploiement pour l'instant.</p>}
         {deps.map((d, i) => (
@@ -168,6 +224,8 @@ export default function AppDetail() {
             <summary>
               <StatusBadge status={d.status} />
               <span>#{d.id}</span>
+              <span className="tag">{d.trigger === "webhook" ? "push GitHub" : "manuel"}</span>
+              {d.commit && <code className="small">{d.commit}</code>}
               <span className="muted small">{fmtDate(d.started_at)}</span>
             </summary>
             <pre className="logs">{d.logs || "En cours…"}</pre>

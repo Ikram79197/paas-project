@@ -30,6 +30,19 @@ docker compose up -d --build
 - Dashboard Traefik : http://traefik.localhost
 - Test de routage : http://whoami.localhost
 
+## Production sur Azure
+
+Machine virtuelle Ubuntu 24.04 créée depuis le portail Azure avec `deploy/cloud-init.yml`
+(Docker + arrêt automatique à 23:00). Installation ou mise à jour, en root sur la VM :
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Ikram79197/paas-project/main/deploy/install.sh | bash
+```
+
+- Portail : `https://paas.<ip>.sslip.io` (HTTPS Let's Encrypt)
+- Grafana : `https://grafana.<ip>.sslip.io`
+- Webhook GitHub : `https://paas.<ip>.sslip.io/api/webhooks/github/<app>`
+
 ## Mode développement (rechargement à chaud)
 
 ```powershell

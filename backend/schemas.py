@@ -5,6 +5,8 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 APP_NAME_PATTERN = r"^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$"
+# Nom de branche Git (ex. main, dev, feature/login) ; ne commence pas par "-"
+BRANCH_PATTERN = r"^[A-Za-z0-9_][A-Za-z0-9._/-]{0,99}$"
 
 
 class UserCreate(BaseModel):
@@ -27,12 +29,16 @@ class Token(BaseModel):
 class AppCreate(BaseModel):
     name: str = Field(pattern=APP_NAME_PATTERN, description="Devient le sous-domaine")
     repo_url: str = Field(min_length=5, max_length=500)
+    branch: str = Field(default="main", pattern=BRANCH_PATTERN)
+    auto_deploy: bool = False
     env: dict[str, str] = {}
     instances: int = Field(default=1, ge=1)
 
 
 class AppUpdate(BaseModel):
     repo_url: str | None = Field(default=None, min_length=5, max_length=500)
+    branch: str | None = Field(default=None, pattern=BRANCH_PATTERN)
+    auto_deploy: bool | None = None
     env: dict[str, str] | None = None
 
 
@@ -45,6 +51,11 @@ class AppOut(BaseModel):
     id: int
     name: str
     repo_url: str
+    branch: str
+    auto_deploy: bool
+    # A coller dans GitHub : Settings > Webhooks (visible seulement par le proprietaire)
+    webhook_path: str = ""
+    webhook_secret: str
     env: dict[str, str]
     instances: int
     status: str
@@ -58,6 +69,8 @@ class DeploymentOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     status: str
+    trigger: str
+    commit: str | None
     logs: str
     started_at: datetime
     finished_at: datetime | None

@@ -1,0 +1,29 @@
+#cloud-config
+# "Donnees personnalisees" utilisees a la creation de la VM Azure (onglet Avance).
+# Au premier demarrage : installe Docker, git et jq, et programme l'arret automatique.
+# La VM doit avoir une identite managee avec le role "Contributeur de machines virtuelles"
+# sur elle-meme pour pouvoir se desallouer.
+package_update: true
+timezone: Africa/Casablanca
+packages:
+  - git
+  - jq
+write_files:
+  - path: /usr/local/bin/auto-stop.sh
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      # Arrete (desalloue) la VM via l'API Azure avec son identite managee
+      META=$(curl -s -H Metadata:true "http://169.254.169.254/metadata/instance/compute?api-version=2021-02-01")
+      SUB=$(echo "$META" | jq -r .subscriptionId)
+      RG=$(echo "$META" | jq -r .resourceGroupName)
+      VM=$(echo "$META" | jq -r .name)
+      TOKEN=$(curl -s -H Metadata:true "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://management.azure.com/" | jq -r .access_token)
+      curl -s -X POST -d '' -H "Authorization: Bearer $TOKEN" "https://management.azure.com/subscriptions/$SUB/resourceGroups/$RG/providers/Microsoft.Compute/virtualMachines/$VM/deallocate?api-version=2024-07-01"
+  # Chaque soir a 23:00 (heure du Maroc) : la VM s'eteint et ne coute plus rien
+  - path: /etc/cron.d/auto-stop
+    content: |
+      0 23 * * * root /usr/local/bin/auto-stop.sh >> /var/log/auto-stop.log 2>&1
+runcmd:
+  - curl -fsSL https://get.docker.com | sh
+  - usermod -aG docker azureuser

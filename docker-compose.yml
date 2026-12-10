@@ -36,9 +36,9 @@ services:
       - paas-net
     labels:
       - traefik.enable=true
-      - traefik.http.routers.dashboard.rule=Host(`traefik.localhost`)
+      - traefik.http.routers.dashboard.rule=Host(`traefik.${PAAS_DOMAIN:-localhost}`)
       - traefik.http.routers.dashboard.service=api@internal
-      - traefik.http.routers.dashboard.entrypoints=web
+      - traefik.http.routers.dashboard.entrypoints=${PAAS_ENTRYPOINT:-web}
 
   postgres:
     image: postgres:16-alpine
@@ -73,8 +73,8 @@ services:
       - paas-net
     labels:
       - traefik.enable=true
-      - traefik.http.routers.adminer.rule=Host(`db.localhost`)
-      - traefik.http.routers.adminer.entrypoints=web
+      - traefik.http.routers.adminer.rule=Host(`db.${PAAS_DOMAIN:-localhost}`)
+      - traefik.http.routers.adminer.entrypoints=${PAAS_ENTRYPOINT:-web}
       - traefik.http.services.adminer.loadbalancer.server.port=8080
 
   # API FastAPI : gere les comptes, les apps et pilote Docker pour deployer
@@ -87,7 +87,7 @@ services:
     environment:
       # Dans le reseau Docker, la base s'appelle "postgres" (pas localhost)
       POSTGRES_HOST: postgres
-      CORS_ORIGINS: http://paas.localhost
+      CORS_ORIGINS: http://paas.${PAAS_DOMAIN:-localhost},https://paas.${PAAS_DOMAIN:-localhost}
     volumes:
       # Acces au moteur Docker de la machine pour lancer les apps des utilisateurs.
       # Attention : donne un controle total sur Docker, a proteger en production.
@@ -110,8 +110,8 @@ services:
       - paas-net
     labels:
       - traefik.enable=true
-      - traefik.http.routers.portal.rule=Host(`paas.localhost`)
-      - traefik.http.routers.portal.entrypoints=web
+      - traefik.http.routers.portal.rule=Host(`paas.${PAAS_DOMAIN:-localhost}`)
+      - traefik.http.routers.portal.entrypoints=${PAAS_ENTRYPOINT:-web}
       - traefik.http.services.portal.loadbalancer.server.port=80
 
   # ---------- Supervision : cAdvisor (mesure) -> Prometheus (stocke) -> Grafana (affiche) ----------
@@ -154,8 +154,8 @@ services:
       - paas-net
     labels:
       - traefik.enable=true
-      - traefik.http.routers.prometheus.rule=Host(`prometheus.localhost`)
-      - traefik.http.routers.prometheus.entrypoints=web
+      - traefik.http.routers.prometheus.rule=Host(`prometheus.${PAAS_DOMAIN:-localhost}`)
+      - traefik.http.routers.prometheus.entrypoints=${PAAS_ENTRYPOINT:-web}
       - traefik.http.services.prometheus.loadbalancer.server.port=9090
 
   # Tableaux de bord : http://grafana.localhost (lecture sans compte, admin pour modifier)
@@ -180,8 +180,8 @@ services:
       - paas-net
     labels:
       - traefik.enable=true
-      - traefik.http.routers.grafana.rule=Host(`grafana.localhost`)
-      - traefik.http.routers.grafana.entrypoints=web
+      - traefik.http.routers.grafana.rule=Host(`grafana.${PAAS_DOMAIN:-localhost}`)
+      - traefik.http.routers.grafana.entrypoints=${PAAS_ENTRYPOINT:-web}
       - traefik.http.services.grafana.loadbalancer.server.port=3000
 
   whoami:
@@ -191,8 +191,8 @@ services:
       - paas-net
     labels:
       - traefik.enable=true
-      - traefik.http.routers.whoami.rule=Host(`whoami.localhost`)
-      - traefik.http.routers.whoami.entrypoints=web
+      - traefik.http.routers.whoami.rule=Host(`whoami.${PAAS_DOMAIN:-localhost}`)
+      - traefik.http.routers.whoami.entrypoints=${PAAS_ENTRYPOINT:-web}
 
 networks:
   # Reseau partage : les applications des utilisateurs y seront aussi connectees

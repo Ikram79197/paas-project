@@ -139,3 +139,7 @@ pre.logs {
 .deploy-item { border-top: 1px solid var(--border); padding: 10px 0; }
 .deploy-item summary { cursor: pointer; display: flex; gap: 10px; align-items: center; font-size: 14px; }
 .deploy-item pre.logs { margin-top: 10px; }
+
+/* J8 : origine d'un deploiement (manuel / push GitHub) et valeurs techniques */
+.tag { font-size: 12px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted); }
+code { font-size: 13px; padding: 1px 6px; border-radius: 4px; background: var(--bg); border: 1px solid var(--border); word-break: break-all; }
