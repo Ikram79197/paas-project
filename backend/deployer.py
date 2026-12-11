@@ -3,7 +3,7 @@ Moteur de deploiement du PaaS.
 
 Cycle d'un deploiement :
     1. recuperer le code   (git clone, ou copie d'un dossier local en dev)
-    2. detecter le langage (Dockerfile / requirements.txt / package.json / index.html)
+    2. detecter le langage (Dockerfile, Java Maven/Gradle, PHP, Python, Node.js, statique)
     3. construire l'image  (docker build avec le template du langage)
     4. lancer le(s) conteneur(s) sur le reseau paas-net avec des labels Traefik
        -> l'application devient accessible sur http(s)://<nom>.<PAAS_DOMAIN>
@@ -38,7 +38,7 @@ DEFAULT_MEMORY = os.environ.get("PAAS_DEFAULT_MEMORY", "256m")
 DEFAULT_CPUS = float(os.environ.get("PAAS_DEFAULT_CPUS", "0.5"))
 
 # Port d'ecoute interne selon le langage (convention des templates)
-PORTS = {"python": 8000, "node": 8000, "static": 80}
+PORTS = {"python": 8000, "node": 8000, "static": 80, "maven": 8000, "gradle": 8000, "php": 80}
 
 # Nom d'application : minuscules, chiffres et tirets (devient un sous-domaine)
 NAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$")
@@ -120,18 +120,52 @@ def fetch_source(name: str, source: str, logs: list[str], branch: str | None = N
     return dest
 
 
-def detect_language(path: Path) -> str:
-    """Etape 2 : detecte le type d'application a partir de ses fichiers."""
-    if (path / "Dockerfile").exists():
-        return "dockerfile"
-    if (path / "requirements.txt").exists():
-        return "python"
-    if (path / "package.json").exists():
-        return "node"
-    if (path / "index.html").exists():
-        return "static"
+# Fichier caracteristique -> langage (dans l'ordre : le premier trouve l'emporte)
+MARKERS = [
+    ("Dockerfile", "dockerfile"),
+    ("pom.xml", "maven"),            # Java (Spring Boot...) avec Maven
+    ("build.gradle", "gradle"),      # Java avec Gradle
+    ("build.gradle.kts", "gradle"),
+    ("composer.json", "php"),
+    ("index.php", "php"),
+    ("requirements.txt", "python"),
+    ("package.json", "node"),
+    ("index.html", "static"),
+]
+
+
+def _language_of(path: Path) -> str | None:
+    for marker, language in MARKERS:
+        if (path / marker).is_file():
+            return language
+    return None
+
+
+def detect_language(path: Path, logs: list[str] | None = None) -> tuple[str, Path]:
+    """Etape 2 : detecte le type d'application et son dossier.
+
+    On regarde la racine du depot, puis ses sous-dossiers directs : un depot
+    qui contient une seule application dans un sous-dossier est aussi accepte.
+    """
+    language = _language_of(path)
+    if language:
+        return language, path
+
+    found = [(d, _language_of(d)) for d in sorted(path.iterdir())
+             if d.is_dir() and not d.name.startswith(".")]
+    found = [(d, lang) for d, lang in found if lang]
+    if len(found) == 1:
+        sub, language = found[0]
+        if logs is not None:
+            logs.append(f"Application trouvee dans le sous-dossier {sub.name}/")
+        return language, sub
+    if len(found) > 1:
+        names = ", ".join(d.name for d, _ in found)
+        raise DeployError(f"Plusieurs applications dans ce depot ({names}) : en garder une par depot.")
     raise DeployError(
-        "Langage non reconnu : il faut un Dockerfile, requirements.txt, package.json ou index.html."
+        "Langage non reconnu : il faut un Dockerfile, pom.xml / build.gradle (Java), "
+        "composer.json / index.php (PHP), requirements.txt (Python), package.json (Node.js) "
+        "ou index.html (site statique)."
     )
 
 
@@ -145,7 +179,7 @@ def build_image(name: str, path: Path, language: str, logs: list[str]) -> str:
 
     dockerignore = path / ".dockerignore"
     if not dockerignore.exists():
-        dockerignore.write_text(".git\nnode_modules\n__pycache__\nDockerfile.paas\n.dockerignore\n")
+        dockerignore.write_text(".git\nnode_modules\n__pycache__\ntarget\nDockerfile.paas\n.dockerignore\n")
 
     tag = _image_tag(name)
     logs.append(f"docker build -t {tag} ({language})")
@@ -204,7 +238,7 @@ def deploy(name: str, source: str, env: dict[str, str] | None = None, instances:
     _check_name(name)
     logs: list[str] = []
     path = fetch_source(name, source, logs, branch)
-    language = detect_language(path)
+    language, path = detect_language(path, logs)
     logs.append(f"Langage detecte : {language}")
     image = build_image(name, path, language, logs)
     port = _app_port(image, language)

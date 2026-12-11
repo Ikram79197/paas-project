@@ -1,0 +1,21 @@
+# Template genere par le PaaS pour les applications Java construites avec Maven (pom.xml)
+# Exemple : Spring Boot. Convention : l'application ecoute sur le port $PORT / $SERVER_PORT (8000)
+
+# 1) Construction du .jar
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /src
+COPY . .
+RUN mvn -q -B -DskipTests package \
+ && JAR=$(find target -maxdepth 1 -name '*.jar' ! -name '*-plain.jar' ! -name 'original-*' ! -name '*-sources.jar' | head -n 1) \
+ && test -n "$JAR" || { echo "Aucun .jar produit dans target/"; exit 1; } \
+ && cp "$JAR" /app.jar
+
+# 2) Image d'execution legere (seulement le JRE)
+FROM eclipse-temurin:21-jre
+WORKDIR /app
+COPY --from=build /app.jar app.jar
+# SERVER_PORT est lu par Spring Boot ; options memoire adaptees a un petit conteneur
+ENV PORT=8000 SERVER_PORT=8000 \
+    JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Xss512k"
+EXPOSE 8000
+CMD ["java", "-jar", "app.jar"]

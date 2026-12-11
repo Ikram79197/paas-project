@@ -65,7 +65,7 @@ export default function NewApp() {
           <label>Dépôt GitHub (public)
             <input type="url" value={repo} onChange={(e) => setRepo(e.target.value)}
               placeholder="https://github.com/utilisateur/projet.git" required />
-            <span className="hint">Python (requirements.txt), Node.js (package.json), site statique (index.html) ou Dockerfile.</span>
+            <span className="hint">Java / Spring Boot (pom.xml, build.gradle), PHP (index.php, composer.json), Python (requirements.txt), Node.js (package.json), site statique (index.html) ou Dockerfile. L'app doit écouter sur le port 8000 (variable PORT), sauf PHP et statique.</span>
           </label>
           <label>Branche
             <input value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="main" maxLength={100} required />

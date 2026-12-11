@@ -3,7 +3,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import StatusBadge from "../components/StatusBadge";
 
-const LANG = { python: "Python", node: "Node.js", static: "Statique", dockerfile: "Dockerfile" };
+const LANG = { python: "Python", node: "Node.js", static: "Statique",
+  maven: "Java", gradle: "Java", php: "PHP", dockerfile: "Dockerfile" };
 
 export default function Dashboard() {
   const navigate = useNavigate();

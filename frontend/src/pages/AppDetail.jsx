@@ -4,7 +4,8 @@ import { api } from "../api";
 import StatusBadge from "../components/StatusBadge";
 import { parseEnv } from "./NewApp";
 
-const LANG = { python: "Python", node: "Node.js", static: "Site statique", dockerfile: "Dockerfile" };
+const LANG = { python: "Python", node: "Node.js", static: "Site statique",
+  maven: "Java (Maven)", gradle: "Java (Gradle)", php: "PHP", dockerfile: "Dockerfile" };
 const MAX_INSTANCES = 5;
 
 const fmtDate = (d) => (d ? new Date(d).toLocaleString("fr-FR") : "—");
