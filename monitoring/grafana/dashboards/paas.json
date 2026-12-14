@@ -32,7 +32,7 @@
       "title": "Applications en ligne",
       "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "refId": "A", "expr": "count(count by (container_label_paas_app) (container_memory_usage_bytes{container_label_paas_app=~\"$app\"})) or vector(0)" }],
+      "targets": [{ "refId": "A", "expr": "count(count by (container_label_paas_app) (container_memory_usage_bytes{container_label_paas_app=~\"$app\", container_label_paas_app!=\"\"})) or vector(0)" }],
       "options": { "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
       "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "blue" } }, "overrides": [] }
     },
@@ -42,7 +42,7 @@
       "title": "Instances (conteneurs)",
       "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "refId": "A", "expr": "count(container_memory_usage_bytes{container_label_paas_app=~\"$app\"}) or vector(0)" }],
+      "targets": [{ "refId": "A", "expr": "count(container_memory_usage_bytes{container_label_paas_app=~\"$app\", container_label_paas_app!=\"\"}) or vector(0)" }],
       "options": { "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
       "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "purple" } }, "overrides": [] }
     },
@@ -52,7 +52,7 @@
       "title": "RAM totale des apps",
       "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "refId": "A", "expr": "sum(container_memory_working_set_bytes{container_label_paas_app=~\"$app\"}) or vector(0)" }],
+      "targets": [{ "refId": "A", "expr": "sum(container_memory_working_set_bytes{container_label_paas_app=~\"$app\", container_label_paas_app!=\"\"}) or vector(0)" }],
       "options": { "colorMode": "background", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
       "fieldConfig": { "defaults": { "unit": "bytes", "color": { "mode": "fixed", "fixedColor": "green" } }, "overrides": [] }
     },
@@ -73,7 +73,7 @@
       "description": "100 % = 1 coeur. Chaque instance est limitee a 0,5 coeur.",
       "gridPos": { "x": 0, "y": 4, "w": 12, "h": 9 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "refId": "A", "expr": "sum by (container_label_paas_app) (rate(container_cpu_usage_seconds_total{container_label_paas_app=~\"$app\"}[1m])) * 100", "legendFormat": "{{container_label_paas_app}}" }],
+      "targets": [{ "refId": "A", "expr": "sum by (container_label_paas_app) (rate(container_cpu_usage_seconds_total{container_label_paas_app=~\"$app\", container_label_paas_app!=\"\"}[1m])) * 100", "legendFormat": "{{container_label_paas_app}}" }],
       "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "custom": { "fillOpacity": 10, "lineWidth": 2 } }, "overrides": [] },
       "options": { "legend": { "displayMode": "table", "placement": "right", "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi" } }
     },
@@ -83,7 +83,7 @@
       "title": "RAM par application",
       "gridPos": { "x": 12, "y": 4, "w": 12, "h": 9 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "refId": "A", "expr": "sum by (container_label_paas_app) (container_memory_working_set_bytes{container_label_paas_app=~\"$app\"})", "legendFormat": "{{container_label_paas_app}}" }],
+      "targets": [{ "refId": "A", "expr": "sum by (container_label_paas_app) (container_memory_working_set_bytes{container_label_paas_app=~\"$app\", container_label_paas_app!=\"\"})", "legendFormat": "{{container_label_paas_app}}" }],
       "fieldConfig": { "defaults": { "unit": "bytes", "min": 0, "custom": { "fillOpacity": 10, "lineWidth": 2 } }, "overrides": [] },
       "options": { "legend": { "displayMode": "table", "placement": "right", "calcs": ["lastNotNull", "max"] }, "tooltip": { "mode": "multi" } }
     },
@@ -103,7 +103,7 @@
       "title": "RAM par instance (limite 256 Mo)",
       "gridPos": { "x": 12, "y": 13, "w": 12, "h": 9 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "refId": "A", "expr": "sum by (name) (container_memory_working_set_bytes{container_label_paas_app=~\"$app\"})", "legendFormat": "{{name}}", "instant": true }],
+      "targets": [{ "refId": "A", "expr": "sum by (name) (container_memory_working_set_bytes{container_label_paas_app=~\"$app\", container_label_paas_app!=\"\"})", "legendFormat": "{{name}}", "instant": true }],
       "fieldConfig": {
         "defaults": {
           "unit": "bytes", "min": 0, "max": 268435456,
