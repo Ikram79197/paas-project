@@ -61,8 +61,31 @@ class AppOut(BaseModel):
     status: str
     language: str | None
     url: str = ""  # calcule a partir du nom (sous-domaine)
+    # Add-on base de donnees (None si l'app n'en a pas) : visible seulement par le proprietaire
+    database: "DatabaseOut | None" = None
     created_at: datetime
     updated_at: datetime
+
+
+class DatabaseIn(BaseModel):
+    engine: str = Field(default="postgres", pattern=r"^(postgres|mysql|sqlserver)$")
+
+
+class DatabaseOut(BaseModel):
+    engine: str
+    engine_label: str
+    status: str  # creating | ready | failed
+    error: str | None = None
+    name: str
+    user: str
+    host: str
+    port: int
+    password: str
+    url: str  # = variable DATABASE_URL injectee dans l'application
+    jdbc_url: str  # = SPRING_DATASOURCE_URL (Java)
+
+
+AppOut.model_rebuild()
 
 
 class DeploymentOut(BaseModel):

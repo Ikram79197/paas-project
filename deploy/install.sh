@@ -20,7 +20,9 @@ cd "$DIR"
 IP=$(curl -s -H Metadata:true \
   "http://169.254.169.254/metadata/instance/network/interface/0/ipv4/ipAddress/0/publicIpAddress?api-version=2021-02-01&format=text" || true)
 [ -n "$IP" ] || IP=$(curl -s https://api.ipify.org)
-DOMAIN="$IP.sslip.io"
+#    (ou un vrai domaine : curl ... | PAAS_DOMAIN=mon-domaine.tech bash)
+CUSTOM_DOMAIN="${PAAS_DOMAIN:-}"
+DOMAIN="${CUSTOM_DOMAIN:-$IP.sslip.io}"
 
 # 3. Fichier .env : secrets aleatoires generes une seule fois (jamais dans Git)
 if [ ! -f .env ]; then
@@ -35,7 +37,11 @@ PAAS_ENTRYPOINT=websecure
 EOF
   chmod 600 .env
 else
-  # L'IP a pu changer : on met seulement le domaine a jour
+  # Un vrai domaine deja configure est conserve ; sinon l'IP a pu changer -> on met a jour sslip.io
+  CURRENT=$(grep '^PAAS_DOMAIN=' .env | cut -d= -f2)
+  if [ -z "$CUSTOM_DOMAIN" ] && [ -n "$CURRENT" ] && [[ "$CURRENT" != *.sslip.io ]]; then
+    DOMAIN="$CURRENT"
+  fi
   sed -i "s/^PAAS_DOMAIN=.*/PAAS_DOMAIN=$DOMAIN/" .env
 fi
 

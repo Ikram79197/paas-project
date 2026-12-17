@@ -215,6 +215,10 @@ def _run_instance(name: str, image: str, port: int, language: str, index: int,
         f"traefik.http.routers.{name}.entrypoints": ENTRYPOINT,
         # Meme nom de service sur toutes les instances -> Traefik fait le load balancing
         f"traefik.http.services.{name}.loadbalancer.server.port": str(port),
+        # Resilience : si une instance tombe, Traefik renvoie la requete vers une autre
+        f"traefik.http.middlewares.{name}-retry.retry.attempts": "3",
+        f"traefik.http.middlewares.{name}-retry.retry.initialinterval": "50ms",
+        f"traefik.http.routers.{name}.middlewares": f"{name}-retry",
     }
     return client.containers.run(
         image,

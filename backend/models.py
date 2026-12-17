@@ -47,6 +47,12 @@ class App(Base):
     # created | building | running | stopped | failed
     status: Mapped[str] = mapped_column(String(20), default="created")
     language: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Add-on base de donnees (None = pas de base) : postgres | mysql | sqlserver
+    db_engine: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    db_password: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # creating | ready | failed (la creation tourne en arriere-plan : SQL Server met ~30 s a demarrer)
+    db_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    db_error: Mapped[str | None] = mapped_column(String(400), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 

@@ -6,12 +6,13 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+import addons
 import deployer
 from auth import get_current_user
 from config import MAX_INSTANCES
 from database import SessionLocal, get_db
 from models import App, Deployment, User
-from schemas import AppCreate, AppOut, AppUpdate, DeploymentOut, ScaleIn
+from schemas import AppCreate, AppOut, AppUpdate, DatabaseIn, DatabaseOut, DeploymentOut, ScaleIn
 
 router = APIRouter(prefix="/apps", tags=["Applications"])
 
@@ -35,7 +36,22 @@ def _to_out(app: App) -> AppOut:
     out.status = status
     out.url = deployer._url(app.name)
     out.webhook_path = f"/api/webhooks/github/{app.name}"
+    if app.db_engine and app.db_password:
+        name = addons.db_name_for(app.name)
+        host, port = addons.host_port(app.db_engine)
+        env = addons.env_for(app.db_engine, app.name, app.db_password)
+        out.database = DatabaseOut(engine=app.db_engine, engine_label=addons.LABELS[app.db_engine],
+                                   status=app.db_status or "ready", error=app.db_error,
+                                   name=name, user=name, host=host, port=port, password=app.db_password,
+                                   url=env["DATABASE_URL"], jdbc_url=env["SPRING_DATASOURCE_URL"])
     return out
+
+
+def app_env(app: App) -> dict[str, str]:
+    """Variables des conteneurs : celles de la base (add-on) puis celles de l'utilisateur (prioritaires)."""
+    ready = app.db_engine and app.db_password and app.db_status in (None, "ready")
+    env = addons.env_for(app.db_engine, app.name, app.db_password) if ready else {}
+    return {**env, **(app.env or {})}
 
 
 def _check_instances(n: int) -> None:
@@ -52,7 +68,7 @@ def _run_deploy(app_id: int, deployment_id: int) -> None:
         if app is None or dep is None:  # application supprimee entre-temps
             return
         try:
-            result = deployer.deploy(app.name, app.repo_url, app.env, app.instances, branch=app.branch)
+            result = deployer.deploy(app.name, app.repo_url, app_env(app), app.instances, branch=app.branch)
             dep.status, app.status, app.language = "success", "running", result.language
             dep.logs = "\n".join(result.logs)
         except deployer.DeployError as exc:
@@ -135,6 +151,11 @@ def delete_app(name: str, user: User = Depends(get_current_user), db: Session = 
     if app.status == "building":
         raise HTTPException(status_code=409, detail="Attendre la fin du deploiement en cours")
     deployer.remove(app.name)
+    if app.db_engine:
+        try:
+            addons.drop(app.db_engine, app.name)
+        except Exception:  # la suppression de l'app ne doit pas etre bloquee par le serveur de base
+            pass
     db.delete(app)
     db.commit()
 
@@ -190,6 +211,78 @@ def scale_app(name: str, data: ScaleIn, user: User = Depends(get_current_user),
     db.commit()
     return _to_out(app)
 
+
+# ---------------------------------------------------------------- add-on base de donnees
+
+def _create_database(app_id: int) -> None:
+    """Tache de fond : cree la base (SQL Server peut mettre ~30 s a demarrer), puis redeploie l'app."""
+    db = SessionLocal()
+    try:
+        app = db.get(App, app_id)
+        if app is None:
+            return
+        try:
+            addons.create(app.db_engine, app.name, app.db_password)
+            app.db_status, app.db_error = "ready", None
+        except Exception as exc:
+            app.db_status, app.db_error = "failed", str(exc)[:400]
+        db.commit()
+        # L'app deja deployee est redeployee pour recevoir les variables de connexion
+        if app.db_status == "ready" and app.status in ("running", "stopped", "failed"):
+            dep = Deployment(app_id=app.id, trigger="manual", commit="base de donnees ajoutee")
+            app.status = "building"
+            db.add(dep)
+            db.commit()
+            _run_deploy(app.id, dep.id)
+    finally:
+        db.close()
+
+
+@router.get("/{name}/database/suggest")
+def suggest_database(name: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Devine le moteur de base utilise par le code (pom.xml, requirements.txt, package.json...)."""
+    app = _get_owned_app(name, user, db)
+    path = deployer.WORKSPACE_DIR / app.name
+    if not path.is_dir() and app.status != "building":
+        try:  # code jamais recupere : on clone le depot pour l'analyser
+            deployer.fetch_source(app.name, app.repo_url, [], app.branch)
+        except Exception:
+            pass
+    engine = addons.detect(path)
+    return {"engine": engine, "label": addons.LABELS.get(engine)}
+
+
+@router.post("/{name}/database", response_model=AppOut, status_code=202)
+def add_database(name: str, data: DatabaseIn, tasks: BackgroundTasks,
+                 user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Cree une base dediee (PostgreSQL, MySQL ou SQL Server) ; les variables sont injectees et l'app redeployee."""
+    app = _get_owned_app(name, user, db)
+    if app.db_engine:
+        raise HTTPException(status_code=409, detail="Cette application a deja une base de donnees")
+    if app.status == "building":
+        raise HTTPException(status_code=409, detail="Attendre la fin du deploiement en cours")
+    app.db_engine, app.db_password = data.engine, addons.new_password()
+    app.db_status, app.db_error = "creating", None
+    db.commit()
+    tasks.add_task(_create_database, app.id)
+    return _to_out(app)
+
+
+@router.delete("/{name}/database", response_model=AppOut)
+def delete_database(name: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Supprime definitivement la base de l'application (prise en compte au prochain deploiement)."""
+    app = _get_owned_app(name, user, db)
+    if not app.db_engine:
+        raise HTTPException(status_code=404, detail="Cette application n'a pas de base de donnees")
+    if app.status == "building" or app.db_status == "creating":
+        raise HTTPException(status_code=409, detail="Attendre la fin de l'operation en cours")
+    try:
+        addons.drop(app.db_engine, app.name)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Suppression impossible : {exc}")
+    app.db_engine = app.db_password = app.db_status = app.db_error = None
+    db.commit()
+    return _to_out(app)
 
 # ---------------------------------------------------------------- supervision
 

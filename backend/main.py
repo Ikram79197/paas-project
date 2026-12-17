@@ -29,6 +29,13 @@ MIGRATIONS = [
     "UPDATE apps SET webhook_secret = replace(gen_random_uuid()::text, '-', '') WHERE webhook_secret IS NULL",
     "ALTER TABLE deployments ADD COLUMN IF NOT EXISTS trigger VARCHAR(20) NOT NULL DEFAULT 'manual'",
     'ALTER TABLE deployments ADD COLUMN IF NOT EXISTS "commit" VARCHAR(200)',
+    # Add-on base de donnees par application
+    "ALTER TABLE apps ADD COLUMN IF NOT EXISTS db_password VARCHAR(64)",
+    "ALTER TABLE apps ADD COLUMN IF NOT EXISTS db_engine VARCHAR(20)",
+    "ALTER TABLE apps ADD COLUMN IF NOT EXISTS db_status VARCHAR(20)",
+    "ALTER TABLE apps ADD COLUMN IF NOT EXISTS db_error VARCHAR(400)",
+    # Bases creees avant le choix du moteur : PostgreSQL
+    "UPDATE apps SET db_engine = 'postgres', db_status = 'ready' WHERE db_password IS NOT NULL AND db_engine IS NULL",
 ]
 
 

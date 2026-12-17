@@ -7,6 +7,7 @@ import { parseEnv } from "./NewApp";
 const LANG = { python: "Python", node: "Node.js", static: "Site statique",
   maven: "Java (Maven)", gradle: "Java (Gradle)", php: "PHP", dockerfile: "Dockerfile" };
 const MAX_INSTANCES = 5;
+const DB_ENGINES = { postgres: "PostgreSQL", mysql: "MySQL", sqlserver: "SQL Server" };
 
 const fmtDate = (d) => (d ? new Date(d).toLocaleString("fr-FR") : "—");
 const envToText = (env) => Object.entries(env || {}).map(([k, v]) => `${k}=${v}`).join("\n");
@@ -22,6 +23,9 @@ export default function AppDetail() {
   const [envSaved, setEnvSaved] = useState(false);
   const [branch, setBranch] = useState("");
   const [showSecret, setShowSecret] = useState(false);
+  const [showDbPass, setShowDbPass] = useState(false);
+  const [dbEngine, setDbEngine] = useState("postgres");
+  const [dbSuggest, setDbSuggest] = useState(null);
   const [copied, setCopied] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -95,6 +99,28 @@ export default function AppDetail() {
           setTimeout(() => setCopied(""), 1500);
         })
       : window.prompt("Copier la valeur :", value);
+  // Sans base : on devine le moteur utilise par le code (pom.xml, requirements.txt, package.json...)
+  const hasDb = !!app?.database;
+  useEffect(() => {
+    if (hasDb || !app) return;
+    api.suggestDatabase(name).then((s) => {
+      setDbSuggest(s.engine);
+      if (s.engine) setDbEngine(s.engine);
+    }).catch(() => {});
+  }, [name, hasDb, !!app]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Pendant la creation de la base, on rafraichit toutes les 3 s
+  useEffect(() => {
+    if (app?.database?.status !== "creating") return;
+    const t = setInterval(loadApp, 3000);
+    return () => clearInterval(t);
+  }, [app?.database?.status, loadApp]);
+
+  const addDb = () => run("db", () => api.addDatabase(name, dbEngine));
+  const dropDb = () => {
+    if (!window.confirm(`Supprimer définitivement la base de « ${name} » ? Toutes ses données seront perdues.`)) return;
+    run("db", () => api.deleteDatabase(name));
+  };
   const remove = () => {
     if (!window.confirm(`Supprimer « ${name} » ? Les conteneurs et l'image seront supprimés.`)) return;
     run("delete", async () => {
@@ -176,6 +202,70 @@ export default function AppDetail() {
           <button className="btn" onClick={saveEnv} disabled={!!busy}>Enregistrer</button>
           {envSaved && <span className="small muted">Enregistré. Redéployez pour appliquer les changements.</span>}
         </div>
+      </div>
+
+      <div className="card">
+        <h2>Base de données{app.database ? ` ${app.database.engine_label}` : ""}</h2>
+        {!app.database ? (
+          <>
+            <p className="small muted">
+              La plateforme crée une base dédiée à cette application (utilisateur et mot de passe propres, isolée
+              des autres apps) et injecte automatiquement les variables de connexion (<code>DATABASE_URL</code>,
+              {" "}<code>DB_*</code>, <code>SPRING_DATASOURCE_*</code>…).
+            </p>
+            <div className="row">
+              <select value={dbEngine} onChange={(e) => setDbEngine(e.target.value)} disabled={!!busy} aria-label="Moteur de base de données">
+                {Object.entries(DB_ENGINES).map(([k, v]) => (
+                  <option key={k} value={k}>{v}{dbSuggest === k ? " (détecté dans le code)" : ""}</option>
+                ))}
+              </select>
+              <button className="btn primary" onClick={addDb} disabled={building || !!busy}>
+                {busy === "db" ? "Création…" : "+ Ajouter la base"}
+              </button>
+            </div>
+            <p className="hint" style={{ marginTop: 8 }}>
+              {dbSuggest
+                ? <>Votre code utilise <strong>{DB_ENGINES[dbSuggest]}</strong> : ce choix est présélectionné.</>
+                : "Aucun pilote de base détecté dans le code : choisissez le moteur utilisé par votre application."}
+              {dbEngine === "sqlserver" && " SQL Server démarre en 30 à 60 s la première fois."}
+            </p>
+          </>
+        ) : app.database.status === "creating" ? (
+          <p className="muted">Création de la base {app.database.engine_label} en cours… (l'application sera redéployée automatiquement)</p>
+        ) : (
+          <>
+            {app.database.status === "failed" && (
+              <div className="error" style={{ marginBottom: 12 }}>Échec de la création : {app.database.error}</div>
+            )}
+            <dl className="kv">
+              <dt>Base</dt><dd><code>{app.database.name}</code></dd>
+              <dt>Utilisateur</dt><dd><code>{app.database.user}</code></dd>
+              <dt>Hôte (réseau interne)</dt><dd><code>{app.database.host}:{app.database.port}</code></dd>
+              <dt>Mot de passe</dt>
+              <dd className="row">
+                <code>{showDbPass ? app.database.password : "•".repeat(16)}</code>
+                <button className="btn small" onClick={() => setShowDbPass(!showDbPass)}>{showDbPass ? "Masquer" : "Afficher"}</button>
+              </dd>
+              <dt>DATABASE_URL</dt>
+              <dd className="row">
+                <code>{showDbPass ? app.database.url : app.database.url.replace(app.database.password, "•".repeat(8))}</code>
+                <button className="btn small" onClick={() => copy("dburl", app.database.url)}>
+                  {copied === "dburl" ? "Copié ✓" : "Copier"}
+                </button>
+              </dd>
+              <dt>JDBC (Java)</dt>
+              <dd><code>{app.database.jdbc_url}</code></dd>
+            </dl>
+            <p className="hint">
+              Variables injectées à chaque déploiement : <code>DATABASE_URL</code>, <code>DB_HOST</code>, <code>DB_PORT</code>,
+              {" "}<code>DB_DATABASE</code>, <code>DB_USERNAME</code>, <code>DB_PASSWORD</code>, <code>SPRING_DATASOURCE_URL</code>,
+              {" "}<code>_USERNAME</code>, <code>_PASSWORD</code>… Une variable du même nom définie plus haut est prioritaire.
+            </p>
+            <button className="btn danger small" onClick={dropDb} disabled={building || !!busy} style={{ marginTop: 10 }}>
+              {app.database.status === "failed" ? "Annuler et choisir un autre moteur" : "Supprimer la base"}
+            </button>
+          </>
+        )}
       </div>
 
       <div className="card">

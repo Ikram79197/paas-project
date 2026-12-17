@@ -10,3 +10,5 @@ build/
 .idea/
 workspace/
 *.log
+soutenance/apercu/
+soutenance/video/preview/

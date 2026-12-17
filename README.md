@@ -39,9 +39,20 @@ Machine virtuelle Ubuntu 24.04 créée depuis le portail Azure avec `deploy/clou
 curl -fsSL https://raw.githubusercontent.com/Ikram79197/paas-project/main/deploy/install.sh | bash
 ```
 
-- Portail : `https://paas.<ip>.sslip.io` (HTTPS Let's Encrypt)
-- Grafana : `https://grafana.<ip>.sslip.io`
-- Webhook GitHub : `https://paas.<ip>.sslip.io/api/webhooks/github/<app>`
+Domaine : `minipaas-igov.tech` (enregistrements DNS A `@` et `*` vers l'IP de la VM).
+Pour l'utiliser : `PAAS_DOMAIN=minipaas-igov.tech` avant `install.sh`, sinon `<ip>.sslip.io`.
+
+- Portail : https://paas.minipaas-igov.tech (HTTPS Let's Encrypt)
+- Grafana : https://grafana.minipaas-igov.tech
+- Base de données (Adminer) : https://db.minipaas-igov.tech
+- Applications : `https://<app>.minipaas-igov.tech`
+- Webhook GitHub : `https://paas.minipaas-igov.tech/api/webhooks/github/<app>`
+
+## Base de données par application
+
+Depuis la page d'une app : choix du moteur (PostgreSQL, MySQL ou SQL Server, détecté dans le code),
+création d'une base et d'un utilisateur dédiés, injection de `DATABASE_URL`, `DB_*`,
+`SPRING_DATASOURCE_*`, puis redéploiement automatique.
 
 ## Mode développement (rechargement à chaud)
 
@@ -52,5 +63,5 @@ cd frontend; npm run dev   # http://localhost:5180
 
 ## Stack
 
-Docker, Traefik, PostgreSQL, FastAPI, Docker SDK Python, React,
+Docker, Traefik, PostgreSQL, MySQL (MariaDB), SQL Server Express, FastAPI, Docker SDK Python, React,
 Prometheus, cAdvisor, Grafana, Azure.

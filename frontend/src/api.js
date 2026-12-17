@@ -68,6 +68,10 @@ export const api = {
   action: (name, action) => request(`/apps/${name}/${action}`, { method: "POST" }),
   scale: (name, instances) => request(`/apps/${name}/scale`, { method: "POST", body: { instances } }),
 
+  addDatabase: (name, engine) => request(`/apps/${name}/database`, { method: "POST", body: { engine } }),
+  suggestDatabase: (name) => request(`/apps/${name}/database/suggest`),
+  deleteDatabase: (name) => request(`/apps/${name}/database`, { method: "DELETE" }),
+
   deployments: (name) => request(`/apps/${name}/deployments`),
   logs: (name, tail = 100) => request(`/apps/${name}/logs?tail=${tail}`),
   stats: (name) => request(`/apps/${name}/stats`),
